@@ -1,0 +1,919 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Compose Scan — Docker Compose Security Auditor</title>
+<meta name="description" content="Paste a docker-compose.yml and get an instant service-by-service security audit — privileged escalation, socket mounts, host networking, hardcoded secrets, and a 0–100 score. No backend.">
+<meta name="theme-color" content="#111217">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111217'/%3E%3Crect x='6' y='14' width='8' height='7' rx='1.5' fill='none' stroke='%230E32E8' stroke-width='1.8'/%3E%3Crect x='16' y='10' width='8' height='11' rx='1.5' fill='none' stroke='%238FA7FF' stroke-width='1.8'/%3E%3Cpath d='M10 14V11a2 2 0 012-2h2' stroke='%239BD9AE' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Khand:wght@500;600;700&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --ink:#090A0F;--ink2:#3A3D46;--ink3:#6B7280;--ink4:#9AA0AB;
+  --soft-black:#111217;
+  --paper:#F4F4F6;--paper2:#E8E8EA;--paper3:#DDDEE3;--white:#FFFFFF;
+  --line:#C9CBD2;--line2:#B0B3BC;
+  --blue:#0E32E8;--indigo:#043EDB;--blue-bg:#EEF1FE;--blue-line:#AFC0FA;
+  --glow-soft:rgba(14,50,232,0.18);--glow-faint:rgba(14,50,232,0.08);
+  --red:#DC2626;--red-bg:#FCEAEA;--red-line:#F0B4B4;
+  --amber:#B45309;--amber-bg:#FEF3C7;--amber-line:#E8C98A;
+  --green:#16A34A;--green-bg:#E7F6EC;--green-line:#9BD9AE;
+  --violet:#5A1A8A;--violet-bg:#F5F0FC;--violet-line:#C8A0E0;
+  --r:6px;--r2:10px;--r3:14px;--r4:18px;
+}
+html{scroll-behavior:smooth}
+body{font-family:'Manrope',sans-serif;background:var(--paper);color:var(--ink);min-height:100vh;font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased}
+.app{display:grid;grid-template-columns:260px 1fr;min-height:100vh}
+.sidebar{background:var(--white);border-right:1px solid var(--line);display:flex;flex-direction:column;position:sticky;top:0;height:100vh;overflow-y:auto}
+.main{min-width:0;padding:38px 46px 80px}
+
+/* SIDEBAR */
+.sb-top{padding:24px 20px 18px;border-bottom:1px solid var(--line)}
+.wordmark{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.wm-mark{width:30px;height:30px;background:var(--soft-black);border-radius:7px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.wm-mark svg{width:16px;height:16px}
+.wm-name{font-family:'Khand',sans-serif;font-weight:600;font-size:20px;color:var(--ink)}
+.wm-sub{font-size:11px;color:var(--ink3);margin-left:40px;line-height:1.4}
+.sb-sec{padding:14px 20px;border-bottom:1px solid var(--line)}
+.sb-sec:last-child{border-bottom:none}
+.sb-lbl{font-size:10px;font-weight:600;color:var(--ink4);letter-spacing:.12em;text-transform:uppercase;font-family:'JetBrains Mono',monospace;margin-bottom:10px}
+.ptabs{display:grid;grid-template-columns:1fr 1fr;gap:3px;margin-bottom:10px}
+.ptab{padding:6px;border:1px solid var(--line);border-radius:var(--r);font-size:11px;font-weight:600;color:var(--ink3);background:transparent;cursor:pointer;text-align:center;transition:all .12s;font-family:'Manrope',sans-serif}
+.ptab:hover{background:var(--paper);border-color:var(--line2)}
+.ptab.on{background:var(--soft-black);color:#fff;border-color:var(--soft-black)}
+.ppanel{display:none}.ppanel.on{display:block}
+.fl{margin-bottom:8px}
+.fl-lbl{font-size:10px;color:var(--ink3);margin-bottom:4px;font-family:'JetBrains Mono',monospace}
+.fl input{width:100%;background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:7px 9px;font-family:'Manrope',sans-serif;font-size:12px;color:var(--ink);outline:none;transition:border-color .12s}
+.fl input:focus{border-color:var(--blue);background:var(--white);box-shadow:0 0 0 3px var(--glow-faint)}
+.fl input::placeholder{color:var(--ink4)}
+.mlist{display:flex;flex-direction:column;gap:3px;margin-top:7px}
+.mopt{display:flex;align-items:center;gap:7px;padding:6px 8px;border:1px solid var(--line);border-radius:var(--r);cursor:pointer;transition:all .12s}
+.mopt:hover{background:var(--paper)}
+.mopt.on{border-color:var(--blue);background:var(--glow-faint)}
+.mradio{width:12px;height:12px;border:1.5px solid var(--line2);border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center}
+.mopt.on .mradio{border-color:var(--blue)}
+.mradio::after{content:'';width:5px;height:5px;border-radius:50%;background:var(--blue);display:none}
+.mopt.on .mradio::after{display:block}
+.mname{font-size:11px;font-weight:500;color:var(--ink);flex:1}
+.mtag{font-size:10px;color:var(--ink3);font-family:'JetBrains Mono',monospace}
+.key-status{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--ink3);padding:6px 8px;background:var(--paper);border-radius:var(--r);border:1px solid var(--line);margin-top:8px}
+.kdot{width:6px;height:6px;border-radius:50%;background:var(--ink4);flex-shrink:0;transition:background .3s}
+.kdot.ok{background:var(--green)}
+
+/* Samples */
+.sample-btn{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r);cursor:pointer;transition:all .12s;background:transparent;font-family:'Manrope',sans-serif;text-align:left;width:100%;margin-bottom:4px}
+.sample-btn:hover{border-color:var(--line2);background:var(--paper)}
+.sn{font-size:12px;font-weight:500;color:var(--ink)}
+.ss{font-size:10px;font-family:'JetBrains Mono',monospace;padding:2px 7px;border-radius:20px}
+.s-h{background:var(--green-bg);color:var(--green);border:1px solid var(--green-line)}
+.s-m{background:var(--amber-bg);color:var(--amber);border:1px solid var(--amber-line)}
+.s-l{background:var(--red-bg);color:var(--red);border:1px solid var(--red-line)}
+
+/* MAIN */
+.ph{margin-bottom:28px}
+.eyebrow{font-size:10px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--blue);font-family:'Manrope',sans-serif;margin-bottom:8px;display:flex;align-items:center;gap:8px}
+.pt{font-family:'Khand',sans-serif;font-weight:600;font-size:42px;letter-spacing:-.015em;line-height:1.04;margin-bottom:6px}
+.pt em{font-style:normal;color:var(--blue)}
+.ps{font-size:13px;color:var(--ink3);line-height:1.6;max-width:540px}
+
+/* INPUT */
+.input-wrap{background:var(--soft-black);border-radius:var(--r4);overflow:hidden;margin-bottom:20px;border:2px solid transparent;transition:border-color .2s}
+.input-wrap.ok{border-color:rgba(14,50,232,.3)}
+.input-wrap.err{border-color:rgba(220,38,38,.4)}
+.ih{display:flex;align-items:center;justify-content:space-between;padding:12px 16px 0}
+.ih-lbl{font-size:10px;font-family:'JetBrains Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.35)}
+.ih-acts{display:flex;gap:6px}
+.ih-btn{font-size:11px;color:rgba(255,255,255,.45);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);padding:4px 10px;border-radius:var(--r);cursor:pointer;font-family:'Manrope',sans-serif;transition:all .12s}
+.ih-btn:hover{background:rgba(255,255,255,.13);color:rgba(255,255,255,.8)}
+#compose-ta{width:100%;background:transparent;border:none;outline:none;resize:none;font-family:'JetBrains Mono',monospace;font-size:11.5px;line-height:1.75;color:rgba(255,255,255,.85);padding:10px 16px 16px;min-height:220px;display:block}
+#compose-ta::placeholder{color:rgba(255,255,255,.2)}
+.parse-error{margin:0 16px 12px;padding:7px 10px;background:rgba(220,38,38,.15);border:1px solid rgba(220,38,38,.3);border-radius:var(--r);font-size:11.5px;color:#fca5a5;font-family:'JetBrains Mono',monospace;display:none}
+.parse-error.visible{display:block}
+
+/* RESULTS */
+.results{display:none}
+.results.visible{display:block}
+
+/* Summary */
+.summary-strip{display:flex;align-items:center;gap:8px;margin-bottom:22px;flex-wrap:wrap}
+.sc{display:inline-flex;align-items:center;gap:5px;padding:6px 13px;border-radius:999px;font-size:11.5px;font-weight:600;font-family:'Manrope',sans-serif}
+.sc-pass{background:var(--green-bg);color:var(--green);border:1px solid var(--green-line)}
+.sc-warn{background:var(--amber-bg);color:var(--amber);border:1px solid var(--amber-line)}
+.sc-fail{background:var(--red-bg);color:var(--red);border:1px solid var(--red-line)}
+.sc-neutral{background:var(--paper2);color:var(--ink2);border:1px solid var(--line)}
+.sc-dot{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.7}
+
+/* Service cards */
+.service-card{background:var(--white);border:1px solid var(--line);border-radius:var(--r4);overflow:hidden;margin-bottom:14px}
+.sc-head{padding:14px 20px;border-bottom:1px solid var(--line);background:var(--paper);display:flex;align-items:center;gap:10px}
+.sc-name{font-family:'Khand',sans-serif;font-weight:600;font-size:20px;color:var(--ink);flex:1}
+.sc-image{font-size:11.5px;font-family:'JetBrains Mono',monospace;color:var(--ink3)}
+.sc-risk{font-size:9px;font-family:'JetBrains Mono',monospace;font-weight:700;padding:3px 9px;border-radius:20px;text-transform:uppercase;letter-spacing:.06em}
+.risk-critical{background:rgba(220,38,38,.15);color:var(--red);border:1px solid var(--red-line)}
+.risk-high{background:var(--red-bg);color:var(--red);border:1px solid var(--red-line)}
+.risk-medium{background:var(--amber-bg);color:var(--amber);border:1px solid var(--amber-line)}
+.risk-low{background:var(--paper2);color:var(--ink2);border:1px solid var(--line)}
+.risk-pass{background:var(--green-bg);color:var(--green);border:1px solid var(--green-line)}
+.sc-score{font-family:'Khand',sans-serif;font-weight:600;font-size:24px;line-height:1;color:var(--ink);font-variant-numeric:tabular-nums;flex-shrink:0}
+.sc-body{padding:10px 20px 14px}
+
+/* Findings */
+.finding{display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-bottom:1px solid var(--paper)}
+.finding:last-child{border-bottom:none}
+.f-sev{font-size:9px;font-family:'JetBrains Mono',monospace;font-weight:700;padding:2px 7px;border-radius:20px;text-transform:uppercase;letter-spacing:.05em;flex-shrink:0;margin-top:2px;white-space:nowrap}
+.f-critical{background:rgba(220,38,38,.15);color:var(--red);border:1px solid var(--red-line)}
+.f-high{background:var(--red-bg);color:var(--red);border:1px solid var(--red-line)}
+.f-medium{background:var(--amber-bg);color:var(--amber);border:1px solid var(--amber-line)}
+.f-low{background:var(--paper2);color:var(--ink2);border:1px solid var(--line)}
+.f-info{background:var(--blue-bg);color:var(--blue);border:1px solid var(--blue-line)}
+.f-pass{background:var(--green-bg);color:var(--green);border:1px solid var(--green-line)}
+.f-body{flex:1;min-width:0}
+.f-title{font-size:13px;font-weight:600;color:var(--ink);margin-bottom:3px}
+.f-desc{font-size:12px;color:var(--ink3);line-height:1.55}
+.f-fix{margin-top:6px;background:var(--paper);border-radius:var(--r);border:1px solid var(--line);padding:6px 10px;display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.f-fix-code{font-family:'JetBrains Mono',monospace;font-size:10.5px;color:var(--ink2);flex:1;white-space:pre;overflow-x:auto;line-height:1.6}
+.f-fix-copy{font-size:10px;color:var(--ink3);background:transparent;border:1px solid var(--line);padding:2px 7px;border-radius:4px;cursor:pointer;font-family:'Manrope',sans-serif;flex-shrink:0;transition:all .12s;margin-top:1px}
+.f-fix-copy:hover{border-color:var(--line2);color:var(--ink);background:var(--paper2)}
+
+/* AI */
+.ai-section{background:var(--white);border:1px solid var(--line);border-radius:var(--r4);overflow:hidden;margin-bottom:14px}
+.ai-head{padding:12px 20px;border-bottom:1px solid var(--line);background:var(--paper);display:flex;align-items:center;gap:8px}
+.ai-title{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:var(--ink2)}
+.ai-byok{font-size:9px;font-family:'JetBrains Mono',monospace;color:var(--blue);background:var(--blue-bg);padding:2px 7px;border-radius:20px;border:1px solid var(--blue-line)}
+.ai-wrap{padding:18px 20px}
+.ai-no-key{font-size:12.5px;color:var(--ink3);line-height:1.6}
+.ai-result{font-size:13.5px;color:var(--ink2);line-height:1.8;white-space:pre-wrap;display:none}
+.ai-result.visible{display:block}
+.ai-meta{font-size:10px;color:var(--ink4);font-family:'JetBrains Mono',monospace;margin-top:12px;padding-top:12px;border-top:1px solid var(--paper);display:none}
+.run-btn{display:inline-flex;align-items:center;gap:8px;padding:10px 22px;background:var(--soft-black);color:#fff;border:none;border-radius:999px;font-family:'Manrope',sans-serif;font-size:13px;font-weight:600;cursor:pointer;transition:background .15s,transform .1s}
+.run-btn:hover{background:#000}.run-btn:active{transform:scale(.98)}
+.run-btn:disabled{opacity:.35;cursor:not-allowed}
+.run-btn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round}
+.run-btn.blue{background:var(--blue)}.run-btn.blue:hover{background:var(--indigo)}
+
+/* Empty */
+.empty-state{text-align:center;padding:56px 20px}
+.empty-icon{width:52px;height:52px;background:var(--paper2);border-radius:12px;display:flex;align-items:center;justify-content:center;margin:0 auto 16px}
+.empty-icon svg{width:24px;height:24px;fill:none;stroke:var(--ink3);stroke-width:1.8;stroke-linecap:round}
+.empty-title{font-family:'Khand',sans-serif;font-weight:600;font-size:22px;color:var(--ink2);margin-bottom:6px}
+.empty-sub{font-size:13px;color:var(--ink3)}
+
+/* Toast */
+.toast-stack{position:fixed;bottom:24px;right:24px;display:flex;flex-direction:column;gap:8px;z-index:999}
+.toast{display:flex;align-items:center;gap:10px;background:var(--soft-black);color:white;padding:11px 14px;border-radius:12px;font-size:13px;font-family:'Manrope',sans-serif;box-shadow:0 8px 32px rgba(9,10,15,.25);animation:toast-in .25s cubic-bezier(.2,.8,.2,1)}
+@keyframes toast-in{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+.toast-ok{border-left:3px solid var(--green)}.toast-err{border-left:3px solid var(--red)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{animation:spin .7s linear infinite;display:inline-block}
+@media(max-width:960px){.app{grid-template-columns:1fr}.sidebar{position:static;height:auto}.main{padding:22px 18px 60px}}
+</style>
+</head>
+<body>
+<div class="app">
+
+<!-- ══ SIDEBAR ══ -->
+<aside class="sidebar">
+  <div class="sb-top">
+    <div class="wordmark">
+      <div class="wm-mark">
+        <svg viewBox="0 0 32 32" fill="none">
+          <rect x="5" y="13" width="9" height="8" rx="1.5" stroke="#0E32E8" stroke-width="2"/>
+          <rect x="17" y="9" width="9" height="12" rx="1.5" stroke="#8FA7FF" stroke-width="2"/>
+          <path d="M9 13V10a2.5 2.5 0 012.5-2.5h3" stroke="#9BD9AE" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <span class="wm-name">Compose Scan</span>
+    </div>
+    <div class="wm-sub">Docker Compose security auditor</div>
+  </div>
+
+  <!-- BYOK -->
+  <div class="sb-sec">
+    <div class="sb-lbl">AI Remediation (BYOK)</div>
+    <div class="ptabs">
+      <button class="ptab on" onclick="switchP('anthropic',this)">Anthropic</button>
+      <button class="ptab" onclick="switchP('openai',this)">OpenAI</button>
+      <button class="ptab" onclick="switchP('gemini',this)">Gemini</button>
+      <button class="ptab" onclick="switchP('groq',this)">Groq</button>
+    </div>
+    <div class="ppanel on" id="pp-anthropic">
+      <div class="fl"><div class="fl-lbl">API KEY</div><input type="password" id="k-anthropic" placeholder="sk-ant-api03-…" oninput="checkKey()"></div>
+      <div class="mlist">
+        <div class="mopt on" onclick="selModel(this,'claude-sonnet-4-6')"><div class="mradio"></div><span class="mname">Claude Sonnet 4.6</span><span class="mtag">recommended</span></div>
+        <div class="mopt" onclick="selModel(this,'claude-opus-4-8')"><div class="mradio"></div><span class="mname">Claude Opus 4.8</span><span class="mtag">best</span></div>
+      </div>
+    </div>
+    <div class="ppanel" id="pp-openai">
+      <div class="fl"><div class="fl-lbl">API KEY</div><input type="password" id="k-openai" placeholder="sk-…" oninput="checkKey()"></div>
+      <div class="mlist"><div class="mopt on" onclick="selModel(this,'gpt-4o')"><div class="mradio"></div><span class="mname">GPT-4o</span><span class="mtag">recommended</span></div></div>
+    </div>
+    <div class="ppanel" id="pp-gemini">
+      <div class="fl"><div class="fl-lbl">API KEY</div><input type="password" id="k-gemini" placeholder="AIza…" oninput="checkKey()"></div>
+      <div class="mlist"><div class="mopt on" onclick="selModel(this,'gemini-2.0-flash')"><div class="mradio"></div><span class="mname">Gemini 2.0 Flash</span><span class="mtag">recommended</span></div></div>
+    </div>
+    <div class="ppanel" id="pp-groq">
+      <div class="fl"><div class="fl-lbl">API KEY</div><input type="password" id="k-groq" placeholder="gsk_…" oninput="checkKey()"></div>
+      <div class="mlist"><div class="mopt on" onclick="selModel(this,'llama-3.3-70b-versatile')"><div class="mradio"></div><span class="mname">Llama 3.3 70B</span><span class="mtag">recommended</span></div></div>
+    </div>
+    <div class="key-status"><div class="kdot" id="kdot"></div><span id="kstatus">No key — AI remediation disabled</span></div>
+  </div>
+
+  <!-- Samples -->
+  <div class="sb-sec">
+    <div class="sb-lbl">Load Sample</div>
+    <button class="sample-btn" onclick="loadSample('secure')"><span class="sn">Hardened stack</span><span class="ss s-h">~95</span></button>
+    <button class="sample-btn" onclick="loadSample('typical')"><span class="sn">Typical dev setup</span><span class="ss s-m">~55</span></button>
+    <button class="sample-btn" onclick="loadSample('insecure')"><span class="sn">Insecure legacy app</span><span class="ss s-l">~5</span></button>
+  </div>
+
+  <!-- How -->
+  <div class="sb-sec">
+    <div class="sb-lbl">How to use</div>
+    <div style="font-size:11.5px;color:var(--ink3);line-height:1.7">
+      Paste the full contents of your <code style="font-family:'JetBrains Mono',monospace;font-size:10.5px;background:var(--paper);padding:1px 5px;border-radius:3px;border:1px solid var(--line)">docker-compose.yml</code> file. The scan runs locally — nothing is sent anywhere.
+    </div>
+  </div>
+
+  <div class="sb-sec" style="margin-top:auto">
+    <div style="font-size:10px;color:var(--ink4);line-height:1.7">
+      <strong style="color:var(--ink3)">Compose Scan</strong> by Aonami Labs<br>
+      MIT · No backend · Fully in-browser
+    </div>
+  </div>
+</aside>
+
+<!-- ══ MAIN ══ -->
+<main class="main">
+  <div class="ph">
+    <div class="eyebrow">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+      Docker Compose Security Audit
+    </div>
+    <div class="pt">Audit your <em>containers.</em></div>
+    <div class="ps">Paste a docker-compose.yml — get a service-by-service security audit. Privileged escalation, docker socket mounts, host networking, hardcoded secrets, missing healthchecks, and a 0–100 score. Runs entirely in your browser.</div>
+  </div>
+
+  <div class="input-wrap" id="input-wrap">
+    <div class="ih">
+      <span class="ih-lbl">docker-compose.yml</span>
+      <div class="ih-acts">
+        <button class="ih-btn" onclick="loadSample('insecure')">Load sample</button>
+        <button class="ih-btn" onclick="clearInput()">Clear</button>
+      </div>
+    </div>
+    <textarea id="compose-ta" rows="10" spellcheck="false" autocomplete="off"
+      placeholder="version: '3.8'&#10;services:&#10;  web:&#10;    image: nginx:latest&#10;    ports:&#10;      - '80:80'&#10;  ..."
+      oninput="onInput()"></textarea>
+    <div class="parse-error" id="parse-error"></div>
+  </div>
+
+  <div class="empty-state" id="empty-state">
+    <div class="empty-icon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></div>
+    <div class="empty-title">No compose file yet</div>
+    <div class="empty-sub">Paste a docker-compose.yml above, or load a sample from the sidebar.</div>
+  </div>
+
+  <div class="results" id="results">
+    <div class="summary-strip" id="summary-strip"></div>
+    <div id="services-wrap"></div>
+    <div class="ai-section">
+      <div class="ai-head">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ink3)" stroke-width="2" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <span class="ai-title">AI Remediation Plan</span>
+        <span class="ai-byok">BYOK</span>
+      </div>
+      <div class="ai-wrap">
+        <div id="ai-no-key" class="ai-no-key">Add an API key in the sidebar to get a prioritized, step-by-step remediation plan — most-critical fixes first, with exact YAML snippets to copy in.</div>
+        <div id="ai-btn-wrap" style="display:none">
+          <button class="run-btn blue" id="ai-btn" onclick="runAI()">
+            <svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            Generate remediation plan →
+          </button>
+        </div>
+        <div class="ai-result" id="ai-result"></div>
+        <div class="ai-meta" id="ai-meta"></div>
+      </div>
+    </div>
+  </div>
+</main>
+</div>
+<div class="toast-stack" id="toast-stack"></div>
+
+<script>
+// ══════════════════════════════════════════════════════
+// PROVIDER / KEY
+// ══════════════════════════════════════════════════════
+let provider = 'anthropic', model = 'claude-sonnet-4-6';
+function switchP(id, btn) {
+  provider = id;
+  document.querySelectorAll('.ptab').forEach(b => b.classList.remove('on'));
+  btn.classList.add('on');
+  document.querySelectorAll('.ppanel').forEach(p => p.classList.remove('on'));
+  document.getElementById('pp-' + id).classList.add('on');
+  const defs = { anthropic:'claude-sonnet-4-6', openai:'gpt-4o', gemini:'gemini-2.0-flash', groq:'llama-3.3-70b-versatile' };
+  model = defs[id];
+  document.querySelectorAll('#pp-' + id + ' .mopt').forEach((o,i) => o.classList.toggle('on', i===0));
+  checkKey();
+}
+function selModel(el, m) {
+  model = m;
+  el.closest('.mlist').querySelectorAll('.mopt').forEach(o => o.classList.remove('on'));
+  el.classList.add('on');
+}
+function getKey() { return (document.getElementById('k-' + provider)||{value:''}).value.trim(); }
+function checkKey() {
+  const ok = !!getKey();
+  document.getElementById('kdot').className = 'kdot' + (ok ? ' ok' : '');
+  document.getElementById('kstatus').textContent = ok ? provider + ' · ' + model : 'No key — AI remediation disabled';
+  document.getElementById('ai-btn-wrap').style.display = ok ? 'block' : 'none';
+  document.getElementById('ai-no-key').style.display = ok ? 'none' : 'block';
+}
+
+// ══════════════════════════════════════════════════════
+// DOCKER COMPOSE PARSER
+// Extracts service blocks from docker-compose YAML
+// ══════════════════════════════════════════════════════
+function parseCompose(text) {
+  // Normalize line endings and tabs
+  text = text.replace(/\r\n/g, '\n').replace(/\t/g, '  ');
+  const lines = text.split('\n');
+
+  const services = {};
+  let inServices = false;
+  let currentService = null;
+  let serviceLines = [];
+  let servicesIndent = 0;
+  let serviceIndent = 0;
+
+  // First pass: find 'services:' and its indentation
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    const indent = line.length - line.trimStart().length;
+
+    if (!inServices) {
+      if (/^services\s*:/.test(trimmed)) {
+        inServices = true;
+        servicesIndent = indent;
+        continue;
+      }
+      continue;
+    }
+
+    // Stop at a new top-level key at same or lower indent as 'services:'
+    if (indent <= servicesIndent && trimmed && !trimmed.startsWith('#') && trimmed !== '') {
+      if (!/^services\s*:/.test(trimmed)) break; // hit another top-level section
+    }
+
+    if (!trimmed || trimmed.startsWith('#')) continue;
+
+    // Detect service name: key at exactly servicesIndent+2
+    if (indent === servicesIndent + 2 && /^[\w][\w.-]*\s*:/.test(trimmed)) {
+      if (currentService !== null) {
+        services[currentService] = serviceLines.join('\n');
+      }
+      currentService = trimmed.replace(/\s*:.*$/, '').trim();
+      serviceLines = [];
+      serviceIndent = indent;
+      continue;
+    }
+
+    if (currentService !== null && indent > serviceIndent) {
+      serviceLines.push(line);
+    }
+  }
+
+  if (currentService !== null) {
+    services[currentService] = serviceLines.join('\n');
+  }
+
+  return services;
+}
+
+// Extract the image for a service block
+function extractImage(block) {
+  const m = block.match(/^\s*image\s*:\s*["']?([^\s"'\n]+)/m);
+  return m ? m[1] : null;
+}
+
+// ══════════════════════════════════════════════════════
+// SECURITY AUDIT ENGINE
+// All rules are deterministic — no model in the decision loop
+// ══════════════════════════════════════════════════════
+function auditService(name, block) {
+  const findings = [];
+  let score = 100;
+  const deduct = (sev) => {
+    const pts = { critical:35, high:18, medium:9, low:4, info:1 };
+    score -= (pts[sev] || 0);
+  };
+
+  // ── CRITICAL ──────────────────────────────────────
+  if (/^\s*privileged\s*:\s*true\b/im.test(block)) {
+    findings.push({ sev:'critical', title:'privileged: true — full host kernel access',
+      desc:"The container runs with full root privileges on the host. It can mount filesystems, manipulate kernel modules, and escape the container boundary trivially.",
+      fix:'Remove privileged: true\n# If you need specific capabilities, use cap_add instead:\ncap_add:\n  - NET_BIND_SERVICE\ncap_drop:\n  - ALL' });
+    deduct('critical');
+  }
+
+  if (/\/var\/run\/docker\.sock/i.test(block)) {
+    findings.push({ sev:'critical', title:'Docker socket /var/run/docker.sock mounted',
+      desc:"Mounting the Docker socket gives the container complete control over the Docker daemon. Any process in this container can start new containers, extract secrets, or escape to the host.",
+      fix:'Remove the docker.sock volume mount.\n# If you need container management, consider using the Docker API\n# over TCP with mutual TLS, or a dedicated sidecar pattern.' });
+    deduct('critical');
+  }
+
+  if (/cap_add\s*:[\s\S]{0,60}?-\s*(ALL)\b/im.test(block)) {
+    findings.push({ sev:'critical', title:'cap_add: ALL — all capabilities granted',
+      desc:"Adding ALL capabilities is functionally equivalent to privileged mode. The container has unrestricted access to the host.",
+      fix:'cap_add:\n  - NET_BIND_SERVICE  # only what you actually need\ncap_drop:\n  - ALL              # drop everything else' });
+    deduct('critical');
+  }
+
+  // ── HIGH ──────────────────────────────────────────
+  if (/^\s*network_mode\s*:\s*["']?host["']?\s*$/im.test(block)) {
+    findings.push({ sev:'high', title:'network_mode: host — no network isolation',
+      desc:"The container shares the host's network namespace. It can bind any host port, listen on all interfaces, and observe all host network traffic — bypassing Docker's network isolation completely.",
+      fix:'Remove network_mode: host\n# Use port mappings instead:\nports:\n  - "127.0.0.1:8080:8080"  # bind to localhost only' });
+    deduct('high');
+  }
+
+  if (/^\s*user\s*:\s*["']?(root|0:0|0)\s*["']?\s*$/im.test(block)) {
+    findings.push({ sev:'high', title:'Explicit root user',
+      desc:"The service explicitly runs as root (UID 0). A compromised container running as root has a much easier path to escaping to the host and accessing sensitive files.",
+      fix:'user: "1000:1000"  # Use a non-root UID:GID\n# Or create a dedicated app user in your Dockerfile:\n# RUN adduser --disabled-password --uid 1000 appuser\n# USER appuser' });
+    deduct('high');
+  }
+
+  // Dangerous capabilities (not ALL, handled above)
+  const capBlock = block.match(/cap_add\s*:([\s\S]*?)(?=\n\s*\w+\s*:|$)/);
+  if (capBlock) {
+    const dangerousCaps = ['SYS_ADMIN','SYS_PTRACE','SYS_MODULE','NET_ADMIN','DAC_OVERRIDE','DAC_READ_SEARCH'];
+    const found = dangerousCaps.filter(c => new RegExp(`-\\s*${c}\\b`, 'i').test(capBlock[1]));
+    if (found.length > 0) {
+      findings.push({ sev:'high', title:`Dangerous capabilities: ${found.join(', ')}`,
+        desc:`These capabilities provide near-root access. SYS_ADMIN alone enables a wide range of host escapes. SYS_PTRACE can be used to hijack processes on the host.`,
+        fix:`# Remove these unless absolutely necessary.\n# Document why each is needed.\ncap_drop:\n  - ALL\ncap_add:\n  - NET_BIND_SERVICE  # example: only what's needed` });
+      deduct('high');
+    }
+  }
+
+  // Hardcoded secrets in environment
+  const envBlock = block.match(/environment\s*:([\s\S]*?)(?=\n\s{0,4}\w[\w-]*\s*:|$)/);
+  if (envBlock) {
+    const envLines = envBlock[1].split('\n');
+    const secretPattern = /(?:PASSWORD|SECRET|TOKEN|API_KEY|APIKEY|PRIVATE_KEY|AUTH|JWT|CREDENTIAL|PASSWD|PWD|ACCESS_KEY|SIGNING)/i;
+    for (const line of envLines) {
+      const kv = line.match(/[-\s]([\w_]+)(?:\s*[:=]\s*|=)(.+)/);
+      if (!kv) continue;
+      const key = kv[1];
+      const val = kv[2].trim().replace(/["']/g, '');
+      if (!secretPattern.test(key)) continue;
+      if (!val || val.startsWith('${') || val.startsWith('$') || val === 'null' || val === '' || val.startsWith('{{')) continue;
+      findings.push({ sev:'high', title:`Hardcoded secret: ${key}`,
+        desc:`A value that looks like a secret is hardcoded in the environment block. Hardcoded secrets are committed to source control, visible in CI logs, and exposed via docker inspect.`,
+        fix:`# Use a .env file (add to .gitignore) or Docker secrets:\nenvironment:\n  - ${key}=\$\{${key}\}  # read from .env\n# or use secrets: (Docker Swarm / Compose v3.1+)` });
+      deduct('high');
+      break; // one finding per service for secrets to avoid noise
+    }
+  }
+
+  // ── MEDIUM ────────────────────────────────────────
+  // Ports bound to 0.0.0.0 (default when no bind address specified)
+  const portsBlock = block.match(/ports\s*:([\s\S]*?)(?=\n\s{0,4}\w[\w-]*\s*:|$)/);
+  if (portsBlock) {
+    const portLines = portsBlock[1].split('\n').filter(l => /-\s/.test(l));
+    for (const pl of portLines) {
+      // Match port mappings: "80:80", "0.0.0.0:80:80", "127.0.0.1:80:80"
+      const m = pl.match(/["']?(?:(\d+\.\d+\.\d+\.\d+):)?(\d+):(\d+)["']?/);
+      if (m && (!m[1] || m[1] === '0.0.0.0')) {
+        findings.push({ sev:'medium', title:`Port ${m[2]}:${m[3]} exposed on all interfaces (0.0.0.0)`,
+          desc:"Ports bound to 0.0.0.0 are reachable from any network interface, including external ones. Internal services should only listen on 127.0.0.1.",
+          fix:`ports:\n  - "127.0.0.1:${m[2]}:${m[3]}"  # localhost only\n  # or: "0.0.0.0:${m[2]}:${m[3]}"  # all interfaces (intentional? document it)` });
+        deduct('medium');
+        break;
+      }
+    }
+  }
+
+  // Sensitive volume mounts (not docker.sock — already flagged)
+  const volBlock = block.match(/volumes\s*:([\s\S]*?)(?=\n\s{0,4}\w[\w-]*\s*:|$)/);
+  if (volBlock) {
+    const sensitiveHostPaths = ['/etc', '/boot', '/sys', '/proc', '/root', '/home'];
+    for (const path of sensitiveHostPaths) {
+      if (new RegExp(`["']?${path.replace('/','\/')}(?:[/:]|["'])`).test(volBlock[1])) {
+        findings.push({ sev:'medium', title:`Sensitive host path mounted: ${path}`,
+          desc:`Mounting ${path} from the host exposes sensitive system files inside the container. Combined with any exploit, this can be used to read credentials, modify system configuration, or escalate privileges.`,
+          fix:`# Review whether this mount is necessary.\n# If read-only access is needed:\nvolumes:\n  - ${path}:${path}:ro  # add :ro for read-only` });
+        deduct('medium');
+        break;
+      }
+    }
+  }
+
+  // ── LOW ───────────────────────────────────────────
+  // No read_only filesystem
+  if (!/read_only\s*:\s*true/i.test(block)) {
+    findings.push({ sev:'low', title:'Container filesystem is writable',
+      desc:"A read-only container filesystem prevents malware from persisting, reduces the impact of code injection, and enforces immutability.",
+      fix:'read_only: true\n# Mount tmpfs for directories that need writes:\ntmpfs:\n  - /tmp\n  - /var/run' });
+    deduct('low');
+  }
+
+  // No security_opt: no-new-privileges
+  if (!/no-new-privileges\s*:\s*true|no-new-privileges:true/i.test(block) && !/no-new-privileges/i.test(block)) {
+    findings.push({ sev:'low', title:'no-new-privileges not set',
+      desc:"Without no-new-privileges, a setuid binary inside the container could be used to escalate privileges. This is a cheap, high-value hardening step.",
+      fix:'security_opt:\n  - no-new-privileges:true' });
+    deduct('low');
+  }
+
+  // ── INFO ──────────────────────────────────────────
+  // No healthcheck
+  if (!/healthcheck\s*:/i.test(block)) {
+    findings.push({ sev:'info', title:'No healthcheck defined',
+      desc:"Without a healthcheck, Docker only knows the process is running — not that it's healthy. Orchestrators like Swarm/K8s use healthchecks to make routing decisions.",
+      fix:'healthcheck:\n  test: ["CMD", "curl", "-f", "http://localhost/"]\n  interval: 30s\n  timeout: 10s\n  retries: 3\n  start_period: 10s' });
+    deduct('info');
+  }
+
+  // No resource limits
+  if (!/mem_limit|memory:|cpus:|cpu_quota|resources\s*:[\s\S]*?limits/i.test(block)) {
+    findings.push({ sev:'info', title:'No resource limits (CPU/memory)',
+      desc:"Without resource limits, a misbehaving or compromised container can consume all available CPU and memory, causing host instability and denial of service.",
+      fix:'deploy:\n  resources:\n    limits:\n      memory: 512M\n      cpus: "0.5"\n    reservations:\n      memory: 128M' });
+    deduct('info');
+  }
+
+  // cap_drop: ALL not set
+  if (!/cap_drop\s*:[\s\S]{0,60}?-\s*ALL\b/im.test(block) && !/cap_add\s*:[\s\S]{0,60}?-\s*ALL\b/im.test(block)) {
+    findings.push({ sev:'info', title:'Capabilities not explicitly dropped',
+      desc:"Docker grants ~14 capabilities by default. Explicitly dropping ALL and adding back only what's needed follows the principle of least privilege.",
+      fix:'cap_drop:\n  - ALL\n# Then add back only what you need:\n# cap_add:\n#   - NET_BIND_SERVICE' });
+    deduct('info');
+  }
+
+  score = Math.max(0, Math.min(100, score));
+  if (!findings.length) {
+    findings.push({ sev:'pass', title:'All security checks passed ✓', desc:'No misconfigurations detected for this service.' });
+  }
+  return { findings, score };
+}
+
+function serviceRiskLevel(score, findings) {
+  if (findings.some(f => f.sev === 'critical')) return 'critical';
+  if (score < 40) return 'high';
+  if (score < 65) return 'medium';
+  if (score < 85) return 'low';
+  return 'pass';
+}
+
+// ══════════════════════════════════════════════════════
+// RENDER
+// ══════════════════════════════════════════════════════
+function esc(s) { return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+function renderService(name, block) {
+  const image = extractImage(block);
+  const { findings, score } = auditService(name, block);
+  const risk = serviceRiskLevel(score, findings);
+  const riskLabel = { critical:'CRITICAL', high:'HIGH RISK', medium:'MEDIUM', low:'LOW RISK', pass:'SECURE' }[risk];
+
+  const findingsHtml = findings.map(f => {
+    const fixHtml = f.fix
+      ? `<div class="f-fix"><pre class="f-fix-code">${esc(f.fix)}</pre><button class="f-fix-copy" onclick="copyText(this.previousElementSibling.textContent)">Copy</button></div>`
+      : '';
+    return `<div class="finding">
+      <span class="f-sev f-${f.sev}">${f.sev === 'pass' ? '✓ OK' : f.sev.toUpperCase()}</span>
+      <div class="f-body">
+        <div class="f-title">${esc(f.title)}</div>
+        <div class="f-desc">${esc(f.desc)}</div>
+        ${fixHtml}
+      </div>
+    </div>`;
+  }).join('');
+
+  const scoreColor = score >= 80 ? 'var(--green)' : score >= 55 ? 'var(--amber)' : 'var(--red)';
+
+  return `<div class="service-card">
+    <div class="sc-head">
+      <div style="width:8px;height:8px;border-radius:50%;background:${scoreColor};flex-shrink:0"></div>
+      <span class="sc-name">${esc(name)}</span>
+      ${image ? `<span class="sc-image">${esc(image.length > 32 ? image.slice(0,32)+'…' : image)}</span>` : ''}
+      <span class="sc-risk risk-${risk}">${riskLabel}</span>
+      <span class="sc-score" style="color:${scoreColor}">${score}</span>
+    </div>
+    <div class="sc-body">${findingsHtml}</div>
+  </div>`;
+}
+
+let lastServices = {};
+let inputTimer;
+function onInput() { clearTimeout(inputTimer); inputTimer = setTimeout(process, 250); }
+
+function process() {
+  const text = document.getElementById('compose-ta').value;
+  const wrap = document.getElementById('input-wrap');
+  const errEl = document.getElementById('parse-error');
+
+  if (!text.trim()) {
+    wrap.className = 'input-wrap';
+    errEl.classList.remove('visible');
+    document.getElementById('results').classList.remove('visible');
+    document.getElementById('empty-state').style.display = '';
+    lastServices = {};
+    return;
+  }
+
+  try {
+    const services = parseCompose(text);
+    const names = Object.keys(services);
+
+    if (!names.length) {
+      wrap.className = 'input-wrap err';
+      errEl.textContent = '⚠ No services found — make sure this is a valid docker-compose.yml with a services: block.';
+      errEl.classList.add('visible');
+      document.getElementById('results').classList.remove('visible');
+      document.getElementById('empty-state').style.display = '';
+      lastServices = {};
+      return;
+    }
+
+    wrap.className = 'input-wrap ok';
+    errEl.classList.remove('visible');
+    lastServices = services;
+
+    // Score everything
+    const audits = names.map(n => ({ name: n, ...auditService(n, services[n]) }));
+    const totalScore = Math.round(audits.reduce((s, a) => s + a.score, 0) / audits.length);
+    const totalFindings = audits.flatMap(a => a.findings);
+    const critical = totalFindings.filter(f => f.sev==='critical').length;
+    const high = totalFindings.filter(f => f.sev==='high').length;
+    const medium = totalFindings.filter(f => f.sev==='medium').length;
+    const passing = totalFindings.filter(f => f.sev==='pass').length;
+
+    const scoreCls = totalScore >= 80 ? 'sc-pass' : totalScore >= 55 ? 'sc-warn' : 'sc-fail';
+    const gradeStr = totalScore >= 90 ? 'Secure' : totalScore >= 75 ? 'Low risk' : totalScore >= 55 ? 'Review needed' : totalScore >= 30 ? 'High risk' : 'Critical';
+    document.getElementById('summary-strip').innerHTML = `
+      <span class="sc ${scoreCls}"><span class="sc-dot"></span> ${totalScore}/100 · ${gradeStr}</span>
+      <span class="sc sc-neutral">${names.length} service${names.length!==1?'s':''}</span>
+      ${critical ? `<span class="sc sc-fail">${critical} critical</span>` : ''}
+      ${high ? `<span class="sc sc-fail">${high} high</span>` : ''}
+      ${medium ? `<span class="sc sc-warn">${medium} medium</span>` : ''}
+      <span class="sc sc-neutral">${passing} passing checks</span>
+    `;
+
+    document.getElementById('services-wrap').innerHTML = names.map(n => renderService(n, services[n])).join('');
+
+    // Reset AI
+    document.getElementById('ai-result').classList.remove('visible');
+    document.getElementById('ai-result').textContent = '';
+    document.getElementById('ai-meta').style.display = 'none';
+    if (getKey()) {
+      document.getElementById('ai-btn').disabled = false;
+      document.getElementById('ai-btn').innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Generate remediation plan →`;
+    }
+    document.getElementById('empty-state').style.display = 'none';
+    document.getElementById('results').classList.add('visible');
+  } catch(e) {
+    wrap.className = 'input-wrap err';
+    errEl.textContent = '⚠ Parse error: ' + e.message;
+    errEl.classList.add('visible');
+  }
+}
+
+// ══════════════════════════════════════════════════════
+// SAMPLES
+// ══════════════════════════════════════════════════════
+const SAMPLES = {
+  insecure: `version: '3.8'
+services:
+  app:
+    image: myapp:latest
+    privileged: true
+    network_mode: host
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /etc:/host-etc
+    environment:
+      - DATABASE_URL=postgres://user:password@db:5432/mydb
+      - SECRET_KEY=hardcoded_super_secret_key_123
+      - API_TOKEN=sk-prod-verysecrettoken
+    ports:
+      - "8080:8080"
+    user: root
+
+  db:
+    image: postgres:14
+    environment:
+      - POSTGRES_PASSWORD=mypassword123
+      - POSTGRES_USER=admin
+    ports:
+      - "5432:5432"
+    volumes:
+      - /var/lib/postgresql/data:/var/lib/postgresql/data`,
+
+  typical: `version: '3.8'
+services:
+  api:
+    image: node:18-alpine
+    working_dir: /app
+    volumes:
+      - .:/app
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=\${DATABASE_URL}
+    depends_on:
+      - postgres
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:15
+    environment:
+      - POSTGRES_DB=myapp
+      - POSTGRES_USER=\${DB_USER}
+      - POSTGRES_PASSWORD=\${DB_PASSWORD}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+volumes:
+  pgdata:`,
+
+  secure: `version: '3.8'
+services:
+  api:
+    image: myapp:v1.2.3
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=\${DATABASE_URL}
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "0.5"
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:15-alpine
+    user: "999:999"
+    read_only: true
+    tmpfs:
+      - /var/run/postgresql
+      - /tmp
+    environment:
+      - POSTGRES_DB=myapp
+      - POSTGRES_USER=\${DB_USER}
+      - POSTGRES_PASSWORD=\${DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \${DB_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: "1.0"
+
+volumes:
+  pgdata:
+    driver: local`
+};
+
+function loadSample(key) {
+  document.getElementById('compose-ta').value = SAMPLES[key];
+  process();
+}
+function clearInput() {
+  document.getElementById('compose-ta').value = '';
+  process();
+}
+
+// ══════════════════════════════════════════════════════
+// AI REMEDIATION
+// ══════════════════════════════════════════════════════
+async function runAI() {
+  const key = getKey();
+  if (!key) { toast('Add an API key in the sidebar.', 'err'); return; }
+
+  const btn = document.getElementById('ai-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spin">↻</span> Generating…';
+
+  const serviceNames = Object.keys(lastServices);
+  const audits = serviceNames.map(n => {
+    const { findings, score } = auditService(n, lastServices[n]);
+    return { name: n, score, findings: findings.map(f => ({ sev: f.sev, title: f.title })) };
+  });
+
+  const prompt = `You are a senior DevSecOps engineer reviewing a docker-compose.yml for a production deployment.
+
+Audit summary:
+\`\`\`json
+${JSON.stringify(audits, null, 2)}
+\`\`\`
+
+Write a prioritized remediation plan:
+1. **Critical fixes first** — for each CRITICAL/HIGH finding, give the exact YAML change needed (code block), explain what the risk is in one sentence, and state what it unlocks (e.g. "prevents container escape").
+2. **Quick wins** — MEDIUM/LOW findings that take 1 line to fix and significantly improve the posture.
+3. **Structural recommendation** — if the overall setup has architectural issues (e.g. all services privileged, no network segmentation), recommend a structural change.
+
+Format as numbered steps. Use YAML code blocks for every fix. Be direct and specific — no generic advice.`;
+
+  try {
+    const text = await callAI(prompt, key);
+    document.getElementById('ai-result').textContent = text;
+    document.getElementById('ai-result').classList.add('visible');
+    document.getElementById('ai-meta').textContent = `Plan generated by ${provider} · ${model} · Finding titles sent, no secrets or actual config values.`;
+    document.getElementById('ai-meta').style.display = 'block';
+    btn.textContent = '✓ Remediation plan ready';
+  } catch(e) {
+    toast('AI error: ' + e.message, 'err');
+    btn.disabled = false;
+    btn.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Generate remediation plan →`;
+  }
+}
+
+async function callAI(prompt, key) {
+  if (provider === 'anthropic') {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method:'POST',
+      headers:{'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+      body:JSON.stringify({model,max_tokens:1400,messages:[{role:'user',content:prompt}]})
+    });
+    if (!r.ok) throw new Error(await r.text());
+    return (await r.json()).content[0].text;
+  }
+  if (provider === 'openai' || provider === 'groq') {
+    const base = provider === 'groq' ? 'https://api.groq.com/openai' : 'https://api.openai.com';
+    const r = await fetch(base+'/v1/chat/completions', {
+      method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
+      body:JSON.stringify({model,max_tokens:1400,messages:[{role:'user',content:prompt}]})
+    });
+    if (!r.ok) throw new Error(await r.text());
+    return (await r.json()).choices[0].message.content;
+  }
+  if (provider === 'gemini') {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})
+    });
+    if (!r.ok) throw new Error(await r.text());
+    return (await r.json()).candidates[0].content.parts[0].text;
+  }
+  throw new Error('Unknown provider');
+}
+
+function copyText(text) { navigator.clipboard.writeText(text).then(() => toast('Copied', 'ok')); }
+function toast(msg, type='ok') {
+  const s = document.getElementById('toast-stack');
+  const t = document.createElement('div');
+  t.className = 'toast toast-' + type;
+  t.textContent = msg;
+  s.appendChild(t);
+  setTimeout(() => t.remove(), 3000);
+}
+
+checkKey();
+</script>
+</body>
+</html>
